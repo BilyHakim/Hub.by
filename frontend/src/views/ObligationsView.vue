@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   ArrowLeft, BadgeCheck, CalendarDays, CreditCard, HandCoins, Pencil,
   Plus, ReceiptText, RotateCcw, Save, Trash2, WalletCards, X,
@@ -11,11 +11,16 @@ const loading = ref(true)
 const saving = ref(false)
 const items = ref([])
 const accounts = ref([])
+const formError = ref('')
 const paymentError = ref('')
 const filter = ref('debt')
 const showForm = ref(false)
+const nameInput = ref(null)
+let formTrigger = null
 const paymentItem = ref(null)
 const editingID = ref(null)
+const deductBalance = ref(true)
+const fundingAccountID = ref('')
 const today = () => new Date().toISOString().slice(0, 10)
 const blank = () => ({ type: filter.value, name: '', platform: '', originalAmount: 0, installmentCount: 3, startDate: today(), notes: '' })
 const form = reactive(blank())
@@ -29,12 +34,21 @@ const totalDebt = computed(() => total(debts.value, 'remainingAmount'))
 const totalReceivable = computed(() => total(receivables.value, 'remainingAmount'))
 const completedCount = computed(() => items.value.filter((item) => item.remainingAmount === 0).length)
 const paymentAccounts = computed(() => accounts.value.filter((account) => ['cash', 'bank', 'ewallet'].includes(account.kind)))
+const needsFundingAccount = computed(() => !editingID.value && form.type === 'receivable' && deductBalance.value)
+const existingFundingAccount = computed(() => accounts.value.find((account) => account.id === fundingAccountID.value))
 const sourceTotal = computed(() => payment.sources.reduce((sum, source) => sum + Number(source.amount || 0), 0))
 const paymentDifference = computed(() => Number(payment.amount) - sourceTotal.value)
 const canSavePayment = computed(() => Number.isSafeInteger(Number(payment.amount)) && Number(payment.amount) > 0 &&
   Number(payment.amount) <= Number(paymentItem.value?.remainingAmount) && paymentDifference.value === 0 &&
   payment.sources.length > 0 && payment.sources.every((source) => source.accountId && Number.isSafeInteger(Number(source.amount)) && Number(source.amount) > 0) &&
   new Set(payment.sources.map((source) => Number(source.accountId))).size === payment.sources.length)
+
+watch(showForm, async (open) => {
+  if (open) formTrigger = document.activeElement
+  await nextTick()
+  if (open) nameInput.value?.focus()
+  else formTrigger?.focus()
+})
 
 function setPaymentAmount(amount) {
   payment.amount = amount
@@ -59,11 +73,16 @@ async function load() {
 }
 function openCreate() {
   editingID.value = null
+  deductBalance.value = true
+  fundingAccountID.value = ''
+  formError.value = ''
   Object.assign(form, blank())
   showForm.value = true
 }
 function openEdit(item) {
   editingID.value = item.id
+  fundingAccountID.value = item.fundingAccountId || ''
+  formError.value = ''
   Object.assign(form, {
     type: item.type, name: item.name, platform: item.platform,
     originalAmount: item.originalAmount, installmentCount: item.installmentCount,
@@ -72,13 +91,18 @@ function openEdit(item) {
   showForm.value = true
 }
 async function save() {
+  if (saving.value || (needsFundingAccount.value && !fundingAccountID.value)) return
+  formError.value = ''
   saving.value = true
   try {
     const payload = { ...form, originalAmount: Number(form.originalAmount), installmentCount: Number(form.installmentCount) }
+    if (needsFundingAccount.value) payload.fundingAccountId = fundingAccountID.value
     if (editingID.value) await api.updateObligation(editingID.value, payload)
     else await api.createObligation(payload)
     showForm.value = false
     await load()
+  } catch (error) {
+    formError.value = error.message || 'Catatan gagal disimpan.'
   } finally { saving.value = false }
 }
 function openPayment(item) {
@@ -183,26 +207,44 @@ onBeforeUnmount(() => window.removeEventListener('hubby:workspace-changed', hand
     </div>
 
     <div v-if="showForm" class="modal-backdrop" @click.self="showForm = false">
-      <div class="modal obligation-modal">
-        <button class="modal-close" @click="showForm = false"><X :size="22" /></button>
-        <p class="eyebrow">Utang & piutang</p><h2>{{ editingID ? 'Edit catatan' : 'Tambah catatan' }}</h2>
+      <div class="modal obligation-modal" role="dialog" aria-modal="true" aria-labelledby="obligation-form-title" @keydown.esc="showForm = false">
+        <button class="modal-close" aria-label="Tutup formulir" @click="showForm = false"><X :size="22" /></button>
+        <p class="eyebrow">Utang & piutang</p><h2 id="obligation-form-title">{{ editingID ? 'Edit catatan' : 'Tambah catatan' }}</h2>
         <form class="calculator-form" @submit.prevent="save">
           <div class="type-switch">
             <button type="button" :class="{ active: form.type === 'debt' }" @click="form.type = 'debt'">Utang</button>
             <button type="button" :class="{ active: form.type === 'receivable' }" @click="form.type = 'receivable'">Piutang</button>
           </div>
           <div class="compact-form-grid">
-            <label>Nama<input v-model.trim="form.name" required placeholder="Contoh: PayLater laptop"></label>
+            <label>Nama<input ref="nameInput" v-model.trim="form.name" required placeholder="Contoh: PayLater laptop"></label>
             <label>Platform / pihak<input v-model.trim="form.platform" placeholder="Contoh: ShopeePayLater"></label>
           </div>
           <label>Nilai awal<MoneyInput v-model="form.originalAmount" /></label>
+          <label v-if="!editingID && form.type === 'receivable'" class="checkbox funding-option">
+            <input v-model="deductBalance" type="checkbox">
+            Kurangi saldo rekening
+          </label>
+          <label v-if="needsFundingAccount">Rekening sumber
+            <select v-model="fundingAccountID" required>
+              <option disabled value="">Pilih rekening</option>
+              <option v-for="account in paymentAccounts" :key="account.id" :value="account.id">
+                {{ account.name }} · {{ currency(account.balance) }}
+              </option>
+            </select>
+          </label>
+          <p v-if="needsFundingAccount && !loading && !paymentAccounts.length" class="form-error">Tambahkan rekening kas, bank, atau e-wallet untuk mengurangi saldo.</p>
+          <p v-if="editingID && existingFundingAccount" class="payment-caption">
+            <template v-if="form.type === 'receivable'">Perubahan nilai awal menyesuaikan saldo {{ existingFundingAccount.name }}.</template>
+            <template v-else>Mengubah catatan menjadi utang mengembalikan nilai awal piutang ke {{ existingFundingAccount.name }}.</template>
+          </p>
           <div class="compact-form-grid">
             <label>Jumlah cicilan<input v-model.number="form.installmentCount" type="number" min="1" max="360" required></label>
             <label>Tanggal mulai<input v-model="form.startDate" type="date" required></label>
           </div>
           <div class="tenor-shortcuts"><span>Tenor cepat:</span><button v-for="tenor in [1,3,6,9,12]" :key="tenor" type="button" @click="form.installmentCount = tenor">{{ tenor }}×</button></div>
           <label>Catatan<input v-model.trim="form.notes" placeholder="Opsional"></label>
-          <button class="primary-button full-button" :disabled="saving"><Save :size="16" />{{ saving ? 'Menyimpan...' : 'Simpan catatan' }}</button>
+          <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
+          <button class="primary-button full-button" :disabled="saving || (needsFundingAccount && !fundingAccountID)"><Save :size="16" />{{ saving ? 'Menyimpan...' : 'Simpan catatan' }}</button>
         </form>
       </div>
     </div>
@@ -247,6 +289,24 @@ onBeforeUnmount(() => window.removeEventListener('hubby:workspace-changed', hand
 </template>
 
 <style scoped>
+.obligation-modal {
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+.funding-option {
+  min-height: 44px;
+  justify-self: start;
+  cursor: pointer;
+}
+.funding-option input {
+  width: 18px;
+  height: 18px;
+  margin: 0 4px 0 0;
+}
+.funding-option input:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 2px;
+}
 .payment-source {
   display: grid;
   gap: 12px;

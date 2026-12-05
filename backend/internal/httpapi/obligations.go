@@ -21,6 +21,7 @@ type obligationInput struct {
 	InstallmentCount int    `json:"installmentCount"`
 	StartDate        string `json:"startDate"`
 	Notes            string `json:"notes"`
+	FundingAccountID int64  `json:"fundingAccountId"`
 }
 
 type obligationPaymentInput struct {
@@ -76,7 +77,7 @@ func (api *API) listObligations(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := api.db.Query(r.Context(), `
 		SELECT o.id,o.type,o.name,o.platform,o.original_amount,o.installment_count,
-		       o.start_date,o.notes,
+		       o.start_date,o.notes,o.funding_account_id,
 		       COALESCE(SUM(p.amount),0)::bigint,COUNT(p.id)::int,
 		       (ARRAY_AGG(p.id ORDER BY p.paid_at DESC,p.id DESC) FILTER (WHERE p.id IS NOT NULL))[1],
 		       MAX(p.paid_at)
@@ -97,9 +98,9 @@ func (api *API) listObligations(w http.ResponseWriter, r *http.Request) {
 		var kind, name, platform, notes string
 		var installments, paymentCount int
 		var start time.Time
-		var lastPaymentID sql.NullInt64
+		var lastPaymentID, fundingAccountID sql.NullInt64
 		var lastPaidAt sql.NullTime
-		if err := rows.Scan(&id, &kind, &name, &platform, &original, &installments, &start, &notes, &paid, &paymentCount, &lastPaymentID, &lastPaidAt); err != nil {
+		if err := rows.Scan(&id, &kind, &name, &platform, &original, &installments, &start, &notes, &fundingAccountID, &paid, &paymentCount, &lastPaymentID, &lastPaidAt); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to read obligations")
 			return
 		}
@@ -113,6 +114,9 @@ func (api *API) listObligations(w http.ResponseWriter, r *http.Request) {
 			"paidAmount": paid, "remainingAmount": remaining, "progress": progress,
 			"paymentCount": paymentCount, "expectedInstallment": expected,
 			"lastPaymentId": nil,
+		}
+		if fundingAccountID.Valid {
+			item["fundingAccountId"] = fundingAccountID.Int64
 		}
 		if lastPaymentID.Valid {
 			item["lastPaymentId"] = lastPaymentID.Int64
@@ -137,15 +141,26 @@ func (api *API) createObligation(w http.ResponseWriter, r *http.Request) {
 	}
 	var input obligationInput
 	start, ok := decodeObligationInput(r, &input)
-	if !ok {
+	if !ok || input.FundingAccountID < 0 || (input.Type != "receivable" && input.FundingAccountID != 0) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid debt or receivable values")
 		return
 	}
 	var id int64
 	err = api.db.QueryRow(r.Context(), `
-		INSERT INTO obligations(workspace_id,type,name,platform,original_amount,installment_count,start_date,notes)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id
-	`, workspaceID, input.Type, input.Name, input.Platform, input.OriginalAmount, input.InstallmentCount, start, input.Notes).Scan(&id)
+		WITH debited AS (
+			UPDATE accounts SET current_balance=current_balance-$5,updated_at=now()
+			WHERE id=$9 AND workspace_id=$1 AND kind IN ('cash','bank','ewallet')
+			RETURNING id
+		)
+		INSERT INTO obligations(workspace_id,type,name,platform,original_amount,installment_count,start_date,notes,funding_account_id)
+		SELECT $1,$2,$3,$4,$5,$6,$7,$8,(SELECT id FROM debited)
+		WHERE $9::bigint=0 OR EXISTS (SELECT 1 FROM debited)
+		RETURNING id
+	`, workspaceID, input.Type, input.Name, input.Platform, input.OriginalAmount, input.InstallmentCount, start, input.Notes, input.FundingAccountID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusUnprocessableEntity, "Pilih rekening kas, bank, atau e-wallet di ruang kerja aktif.")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create obligation")
 		return
@@ -160,13 +175,36 @@ func (api *API) updateObligation(w http.ResponseWriter, r *http.Request) {
 	}
 	var input obligationInput
 	start, valid := decodeObligationInput(r, &input)
-	if !valid {
+	if !valid || input.FundingAccountID != 0 {
 		writeError(w, http.StatusUnprocessableEntity, "invalid debt or receivable values")
 		return
 	}
-	result, err := api.db.Exec(r.Context(), `
+	ctx := r.Context()
+	tx, err := api.db.Begin(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update obligation")
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	var fundingAccountID sql.NullInt64
+	var original int64
+	err = tx.QueryRow(ctx, `
+		SELECT funding_account_id,original_amount FROM obligations
+		WHERE id=$1 AND workspace_id=$2 FOR UPDATE
+	`, id, workspaceID).Scan(&fundingAccountID, &original)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "obligation not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load obligation")
+		return
+	}
+	result, err := tx.Exec(ctx, `
 		UPDATE obligations SET type=$1,name=$2,platform=$3,original_amount=$4,
-		       installment_count=$5,start_date=$6,notes=$7,updated_at=now()
+		       installment_count=$5,start_date=$6,notes=$7,updated_at=now(),
+		       funding_account_id=CASE WHEN $1='receivable' THEN funding_account_id END
 		WHERE id=$8 AND workspace_id=$9
 		  AND $4 >= (SELECT COALESCE(SUM(amount),0) FROM obligation_payments WHERE obligation_id=$8)
 	`, input.Type, input.Name, input.Platform, input.OriginalAmount, input.InstallmentCount, start, input.Notes, id, workspaceID)
@@ -175,7 +213,24 @@ func (api *API) updateObligation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "obligation not found")
+		writeError(w, http.StatusUnprocessableEntity, "Nilai awal tidak boleh kurang dari total pembayaran yang sudah dicatat.")
+		return
+	}
+	if fundingAccountID.Valid {
+		delta := original
+		if input.Type == "receivable" {
+			delta -= input.OriginalAmount
+		}
+		if delta != 0 {
+			_, err = tx.Exec(ctx, `UPDATE accounts SET current_balance=current_balance+$1,updated_at=now() WHERE id=$2 AND workspace_id=$3`, delta, fundingAccountID.Int64, workspaceID)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to update funding account")
+				return
+			}
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to commit obligation update")
 		return
 	}
 	writeJSON(w, http.StatusOK, envelope{"data": envelope{"id": id}})
@@ -417,8 +472,12 @@ func removeObligationTransactions(ctx context.Context, tx pgx.Tx, workspaceID, o
    WHERE t.id=l.transaction_id AND t.workspace_id=$2
    RETURNING t.account_id,t.type,t.amount
   ), changes AS (
-   SELECT account_id,SUM(CASE WHEN type='income' THEN amount ELSE -amount END)::bigint AS delta
-   FROM removed GROUP BY account_id
+   SELECT account_id,SUM(delta)::bigint AS delta FROM (
+    SELECT account_id,CASE WHEN type='income' THEN amount ELSE -amount END AS delta FROM removed
+    UNION ALL
+    SELECT funding_account_id,-original_amount FROM obligations
+    WHERE $3::bigint=0 AND id=$1 AND workspace_id=$2 AND funding_account_id IS NOT NULL
+   ) entries GROUP BY account_id
   )
   UPDATE accounts a SET current_balance=a.current_balance-c.delta,updated_at=now()
   FROM changes c WHERE a.id=c.account_id AND a.workspace_id=$2

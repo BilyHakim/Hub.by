@@ -153,6 +153,47 @@ func TestObligationDatabaseLifecycle(t *testing.T) {
 		call(api.deleteObligation, "DELETE", id, "", 204)
 		assertBalances(2000000, 2000000)
 	}
+	t.Run("receivable funding", func(t *testing.T) {
+		payload := func(kind string, amount, fundingID int64) string {
+			return fmt.Sprintf(`{"type":%q,"name":"Receivable funding QA","originalAmount":%d,"fundingAccountId":%d,"installmentCount":2,"startDate":"2026-10-01"}`, kind, amount, fundingID)
+		}
+		for _, badID := range []int64{-1, foreignID, investmentID} {
+			call(api.createObligation, "POST", 0, payload("receivable", 500000, badID), 422)
+		}
+		call(api.createObligation, "POST", 0, payload("debt", 500000, dailyID), 422)
+		assertBalances(2000000, 2000000)
+		if body := call(api.listObligations, "GET", 0, "", 200); string(body) != "{\"data\":[]}\n" {
+			t.Fatalf("invalid funding created an obligation: %s", body)
+		}
+
+		id := createID(call(api.createObligation, "POST", 0, payload("receivable", 500000, 0), 201))
+		assertBalances(2000000, 2000000)
+		call(api.deleteObligation, "DELETE", id, "", 204)
+
+		id = createID(call(api.createObligation, "POST", 0, payload("receivable", 500000, dailyID), 201))
+		assertBalances(1500000, 2000000)
+		if body := call(api.listObligations, "GET", 0, "", 200); !strings.Contains(string(body), fmt.Sprintf(`"fundingAccountId":%d`, dailyID)) {
+			t.Fatalf("funding account missing: %s", body)
+		}
+		assertPayment(id, 0, 0)
+		call(api.updateObligation, "PUT", id, payload("receivable", 600000, 0), 200)
+		assertBalances(1400000, 2000000)
+		payment := fmt.Sprintf(`{"amount":300000,"accountId":%d,"paidAt":"2026-10-10"}`, emergencyID)
+		paymentID := createID(call(api.createObligationPayment, "POST", id, payment, 201))
+		assertBalances(1400000, 2300000)
+		call(api.updateObligation, "PUT", id, payload("receivable", 200000, 0), 422)
+		assertBalances(1400000, 2300000)
+		call(api.deleteObligationPayment, "DELETE", paymentID, "", 204)
+		assertBalances(1400000, 2000000)
+		createID(call(api.createObligationPayment, "POST", id, payment, 201))
+		call(api.deleteObligation, "DELETE", id, "", 204)
+		assertBalances(2000000, 2000000)
+
+		id = createID(call(api.createObligation, "POST", 0, payload("receivable", 500000, dailyID), 201))
+		call(api.updateObligation, "PUT", id, payload("debt", 500000, 0), 200)
+		assertBalances(2000000, 2000000)
+		call(api.deleteObligation, "DELETE", id, "", 204)
+	})
 	var remaining int
 	if err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM transactions WHERE workspace_id=$1`, workspaceID).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("orphan transactions=%d err=%v", remaining, err)
@@ -178,6 +219,7 @@ func TestObligationDatabaseLifecycle(t *testing.T) {
 	}
 	assertPayment(id, 1500000, 1)
 	assertBalances(500000, 2000000)
+	call(api.createObligation, "POST", 0, fmt.Sprintf(`{"type":"receivable","name":"Cascade QA","originalAmount":100000,"fundingAccountId":%d,"installmentCount":1,"startDate":"2026-10-01"}`, dailyID), 201)
 	// Workspace deletion must still cascade with linked payment transactions.
 	if _, err = pool.Exec(ctx, `DELETE FROM workspaces WHERE id=$1`, workspaceID); err != nil {
 		t.Fatalf("workspace deletion with linked payments: %v", err)
