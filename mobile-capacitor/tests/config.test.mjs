@@ -6,7 +6,7 @@ import { mobileRoot, frontendRoot, productionAPI, mobileConfig } from '../script
 
 test('mobile always targets the HTTPS production API and shared frontend', () => {
   const config = mobileConfig(() => ({}))
-  assert.equal(productionAPI, 'https://bilyhakim.site/api/v1')
+  assert.equal(productionAPI, 'https://hubby.bilyhakim.site/api/v1')
   assert.equal(config.define['import.meta.env.VITE_API_URL'], JSON.stringify(productionAPI))
   assert.equal(config.root, frontendRoot)
   assert.equal(config.build.outDir, path.join(mobileRoot, 'www'))

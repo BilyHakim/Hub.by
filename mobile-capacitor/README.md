@@ -2,7 +2,7 @@
 
 Proyek Android untuk HP dan tablet, memakai komponen Vue, router, dan styling dari `../frontend`. Folder ini memuat konfigurasi/build khusus mobile dan proyek native di `android/`. Tidak ada salinan komponen UI atau backend lokal.
 
-API selalu `https://bilyhakim.site/api/v1`, ditetapkan dalam `scripts/config.mjs`. Akun, workspace, dan data memakai backend serta database produksi yang sama dengan web. Semua perubahan setelah login adalah perubahan data produksi. Aplikasi hanya menyimpan aset UI lokal dan sesi login perangkat; credential database tidak dimasukkan ke APK. Membaca data memerlukan koneksi internet; belum ada fitur offline/sinkronisasi lokal.
+API selalu `https://hubby.bilyhakim.site/api/v1`, ditetapkan dalam `scripts/config.mjs`. Akun, workspace, dan data memakai backend serta database produksi yang sama dengan web. Semua perubahan setelah login adalah perubahan data produksi. Aplikasi hanya menyimpan aset UI lokal dan sesi login perangkat; credential database tidak dimasukkan ke APK. Membaca data memerlukan koneksi internet; belum ada fitur offline/sinkronisasi lokal.
 
 ## Menyiapkan proyek
 
@@ -71,7 +71,7 @@ Sebelum menggunakan data penting, verifikasi di perangkat: login, tutup/buka ula
 
 ## Hasil validasi implementasi
 
-- Build web mobile, sinkronisasi Capacitor, dan `assembleDebug` berhasil. APK debug tersedia pada lokasi di atas, dengan application ID `by.hubby.mobile` dan versi `0.1.0`.
+- Build web mobile, sinkronisasi Capacitor, dan `assembleDebug` berhasil. APK debug tersedia pada lokasi di atas, dengan application ID `by.hubby.mobile`.
 - Enam tes Node lulus setelah build, mencakup endpoint produksi di bundle, tidak adanya connection string PostgreSQL di aset, konfigurasi native HTTP, lokasi output terpisah, dan perilaku tombol Back.
 - Uji Chrome headless pada 390×844 dan 1024×768 lulus: login dengan fixture, portal modul, Reader PDF/EPUB, skala, fullscreen, serta navigasi cepat. Semua request API mengarah ke host produksi tetapi dicegat dan dipenuhi fixture lokal. Tidak ada akun atau data percobaan yang dibuat di produksi, dan tidak ditemukan page error.
 - Pemeriksaan produksi hanya read-only: `/health` merespons 200 dan preflight origin preview `http://localhost:1420` merespons 204.

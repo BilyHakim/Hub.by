@@ -3,7 +3,7 @@ import path from 'node:path'
 
 export const mobileRoot = fileURLToPath(new URL('../', import.meta.url))
 export const frontendRoot = path.resolve(mobileRoot, '../frontend')
-export const productionAPI = 'https://bilyhakim.site/api/v1'
+export const productionAPI = 'https://hubby.bilyhakim.site/api/v1'
 
 export function mobileConfig(vue) {
   return {
