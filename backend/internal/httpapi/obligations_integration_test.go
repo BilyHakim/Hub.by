@@ -199,6 +199,35 @@ func TestObligationDatabaseLifecycle(t *testing.T) {
 		t.Fatalf("orphan transactions=%d err=%v", remaining, err)
 	}
 	// Concurrent requests must not both spend the same remaining debt.
+	dueBody := `{"type":"debt","name":"Due date QA","originalAmount":300,"installmentCount":3,"startDate":"2026-01-01"%s}`
+	call(api.createObligation, "POST", 0, fmt.Sprintf(dueBody, `,"firstDueDate":"2025-12-31"`), 422)
+	dueID := createID(call(api.createObligation, "POST", 0, fmt.Sprintf(dueBody, ""), 201))
+	assertFirstDue := func(want string) {
+		t.Helper()
+		var result struct {
+			Data []struct {
+				ID           int64  `json:"id"`
+				FirstDueDate string `json:"firstDueDate"`
+				DueThisMonth int64  `json:"dueThisMonth"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(call(api.listObligations, "GET", 0, "", 200), &result); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range result.Data {
+			if item.ID == dueID && item.FirstDueDate == want && item.DueThisMonth == 300 {
+				return
+			}
+		}
+		t.Fatalf("missing obligation %d with first due %s: %+v", dueID, want, result.Data)
+	}
+	assertFirstDue("2026-02-01")
+	call(api.updateObligation, "PUT", dueID, fmt.Sprintf(dueBody, `,"firstDueDate":"2026-01-15"`), 200)
+	assertFirstDue("2026-01-15")
+	call(api.updateObligation, "PUT", dueID, fmt.Sprintf(dueBody, ""), 200)
+	assertFirstDue("2026-01-15")
+	call(api.deleteObligation, "DELETE", dueID, "", 204)
+
 	id := createID(call(api.createObligation, "POST", 0, `{"type":"debt","name":"Concurrent QA","originalAmount":2000000,"installmentCount":2,"startDate":"2026-10-01"}`, 201))
 	start, statuses := make(chan struct{}), make(chan int, 2)
 	for i := 0; i < 2; i++ {

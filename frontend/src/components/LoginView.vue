@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { Eye, EyeOff, HeartHandshake, LockKeyhole, Mail } from '@lucide/vue'
+import { Eye, EyeOff, LockKeyhole, Mail } from '@lucide/vue'
 import { api } from '../services/api'
 
 const emit = defineEmits(['authenticated'])
@@ -32,7 +32,7 @@ async function submit() {
     <RouterLink class="login-back" to="/">Kembali ke Hub.by</RouterLink>
     <section class="login-card">
       <div class="login-brand">
-        <span class="login-brand-mark"><HeartHandshake :size="29" stroke-width="1.8" /></span>
+        <img class="brand-logo brand-logo-large" src="/favicon.svg" alt="" width="48" height="48">
         <div><strong>hubby</strong><small>personal hub</small></div>
       </div>
       <div class="login-heading">

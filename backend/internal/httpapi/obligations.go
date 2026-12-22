@@ -20,6 +20,7 @@ type obligationInput struct {
 	OriginalAmount   int64  `json:"originalAmount"`
 	InstallmentCount int    `json:"installmentCount"`
 	StartDate        string `json:"startDate"`
+	FirstDueDate     string `json:"firstDueDate"` // empty: one month after StartDate
 	Notes            string `json:"notes"`
 	FundingAccountID int64  `json:"fundingAccountId"`
 }
@@ -75,9 +76,19 @@ func (api *API) listObligations(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to resolve active workspace")
 		return
 	}
+	setting, err := api.financePeriodSetting(r.Context(), workspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load finance period setting")
+		return
+	}
+	period, err := currentObligationPeriod(setting, time.Now())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to resolve finance period")
+		return
+	}
 	rows, err := api.db.Query(r.Context(), `
 		SELECT o.id,o.type,o.name,o.platform,o.original_amount,o.installment_count,
-		       o.start_date,o.notes,o.funding_account_id,
+		       o.start_date,o.first_due_date,o.notes,o.funding_account_id,
 		       COALESCE(SUM(p.amount),0)::bigint,COUNT(p.id)::int,
 		       (ARRAY_AGG(p.id ORDER BY p.paid_at DESC,p.id DESC) FILTER (WHERE p.id IS NOT NULL))[1],
 		       MAX(p.paid_at)
@@ -99,8 +110,8 @@ func (api *API) listObligations(w http.ResponseWriter, r *http.Request) {
 		var installments, paymentCount int
 		var start time.Time
 		var lastPaymentID, fundingAccountID sql.NullInt64
-		var lastPaidAt sql.NullTime
-		if err := rows.Scan(&id, &kind, &name, &platform, &original, &installments, &start, &notes, &fundingAccountID, &paid, &paymentCount, &lastPaymentID, &lastPaidAt); err != nil {
+		var lastPaidAt, firstDueDate sql.NullTime
+		if err := rows.Scan(&id, &kind, &name, &platform, &original, &installments, &start, &firstDueDate, &notes, &fundingAccountID, &paid, &paymentCount, &lastPaymentID, &lastPaidAt); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to read obligations")
 			return
 		}
@@ -114,6 +125,22 @@ func (api *API) listObligations(w http.ResponseWriter, r *http.Request) {
 			"paidAmount": paid, "remainingAmount": remaining, "progress": progress,
 			"paymentCount": paymentCount, "expectedInstallment": expected,
 			"lastPaymentId": nil,
+		}
+		if kind == "debt" {
+			firstDue := monthlyDueDate(start, 1)
+			if firstDueDate.Valid {
+				firstDue = firstDueDate.Time
+			}
+			schedule := buildObligationSchedule(original, paid, installments, firstDue, time.Now())
+			item["firstDueDate"] = firstDue.Format(time.DateOnly)
+			item["dueThisMonth"] = schedule.DueThisMonth
+			item["overdueAmount"] = schedule.Overdue
+			item["periodAmount"], item["periodPaid"] = installmentsBetween(original, paid, installments, firstDue, period.Start, period.EndExclusive)
+			item["periodStart"] = period.Start.Format(time.DateOnly)
+			item["periodEnd"] = period.EndInclusive.Format(time.DateOnly)
+			if !schedule.NextDueDate.IsZero() {
+				item["nextDueDate"] = schedule.NextDueDate.Format(time.DateOnly)
+			}
 		}
 		if fundingAccountID.Valid {
 			item["fundingAccountId"] = fundingAccountID.Int64
@@ -152,11 +179,11 @@ func (api *API) createObligation(w http.ResponseWriter, r *http.Request) {
 			WHERE id=$9 AND workspace_id=$1 AND kind IN ('cash','bank','ewallet')
 			RETURNING id
 		)
-		INSERT INTO obligations(workspace_id,type,name,platform,original_amount,installment_count,start_date,notes,funding_account_id)
-		SELECT $1,$2,$3,$4,$5,$6,$7,$8,(SELECT id FROM debited)
+		INSERT INTO obligations(workspace_id,type,name,platform,original_amount,installment_count,start_date,notes,funding_account_id,first_due_date)
+		SELECT $1,$2,$3,$4,$5,$6,$7,$8,(SELECT id FROM debited),NULLIF($10,'')::date
 		WHERE $9::bigint=0 OR EXISTS (SELECT 1 FROM debited)
 		RETURNING id
-	`, workspaceID, input.Type, input.Name, input.Platform, input.OriginalAmount, input.InstallmentCount, start, input.Notes, input.FundingAccountID).Scan(&id)
+	`, workspaceID, input.Type, input.Name, input.Platform, input.OriginalAmount, input.InstallmentCount, start, input.Notes, input.FundingAccountID, input.FirstDueDate).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusUnprocessableEntity, "Pilih rekening kas, bank, atau e-wallet di ruang kerja aktif.")
 		return
@@ -204,10 +231,11 @@ func (api *API) updateObligation(w http.ResponseWriter, r *http.Request) {
 	result, err := tx.Exec(ctx, `
 		UPDATE obligations SET type=$1,name=$2,platform=$3,original_amount=$4,
 		       installment_count=$5,start_date=$6,notes=$7,updated_at=now(),
-		       funding_account_id=CASE WHEN $1='receivable' THEN funding_account_id END
+		       funding_account_id=CASE WHEN $1='receivable' THEN funding_account_id END,
+		       first_due_date=COALESCE(NULLIF($10,'')::date,first_due_date)
 		WHERE id=$8 AND workspace_id=$9
 		  AND $4 >= (SELECT COALESCE(SUM(amount),0) FROM obligation_payments WHERE obligation_id=$8)
-	`, input.Type, input.Name, input.Platform, input.OriginalAmount, input.InstallmentCount, start, input.Notes, id, workspaceID)
+	`, input.Type, input.Name, input.Platform, input.OriginalAmount, input.InstallmentCount, start, input.Notes, id, workspaceID, input.FirstDueDate)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update obligation")
 		return
@@ -493,6 +521,12 @@ func decodeObligationInput(r *http.Request, input *obligationInput) (time.Time, 
 	input.Platform = strings.TrimSpace(input.Platform)
 	input.Notes = strings.TrimSpace(input.Notes)
 	start, err := time.Parse("2006-01-02", input.StartDate)
+	if input.FirstDueDate != "" {
+		due, dueErr := time.Parse("2006-01-02", input.FirstDueDate)
+		if dueErr != nil || due.Before(start) {
+			return time.Time{}, false
+		}
+	}
 	validType := input.Type == "debt" || input.Type == "receivable"
 	return start, err == nil && validType && input.Name != "" && input.OriginalAmount > 0 &&
 		input.InstallmentCount >= 1 && input.InstallmentCount <= 360

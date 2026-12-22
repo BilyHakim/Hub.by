@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   LayoutDashboard, ArrowLeftRight, Target, Blocks, Settings,
-  Bell, Search, Menu, X, HeartHandshake, ChevronDown, Plus,
+  Bell, Search, Menu, X, ChevronDown, Plus,
   Check, Ellipsis, UserRound, SlidersHorizontal, Users, WalletCards,
   ArrowDownLeft, ArrowUpRight, LogOut, Clapperboard, LayoutGrid, Trash2,
   ChevronLeft, BookOpen,
@@ -461,14 +461,14 @@ onBeforeUnmount(() => {
 <template>
   <LandingView v-if="route.meta.layout === 'landing'" :authenticated="authenticated" />
   <div v-else-if="authChecking" class="auth-loading" role="status" aria-label="Memuat Hubby">
-    <span class="login-brand-mark"><HeartHandshake :size="28" stroke-width="1.8" /></span>
+    <img class="brand-logo brand-logo-large" src="/favicon.svg" alt="" width="48" height="48">
     <span>Memeriksa sesi akun…</span>
   </div>
   <LoginView v-else-if="!authenticated" @authenticated="handleAuthenticated" />
   <div v-else-if="isPortal" class="hub-portal-shell">
     <header class="hub-portal-header">
       <RouterLink class="hub-portal-brand" to="/hub">
-        <span class="brand-mark"><HeartHandshake :size="23" stroke-width="1.8" /></span>
+        <img class="brand-logo" src="/favicon.svg" alt="" width="38" height="38">
         <strong>hubby</strong>
       </RouterLink>
       <div class="hub-portal-profile">
@@ -483,7 +483,7 @@ onBeforeUnmount(() => {
     <div v-if="sidebarOpen" class="sidebar-backdrop" @click="sidebarOpen = false" />
     <aside class="sidebar" :class="{ 'is-open': sidebarOpen }">
       <div class="brand">
-        <span class="brand-mark"><HeartHandshake :size="23" stroke-width="1.8" /></span>
+        <img class="brand-logo" src="/favicon.svg" alt="" width="38" height="38">
         <span>
           <strong>hubby</strong>
           <small>{{ productName }}</small>

@@ -7,7 +7,6 @@
 .module-shell .brand { padding-bottom: 28px; }
 .module-shell .brand strong { font-size: 28px; }
 .module-shell .brand small { color: var(--sage-light); }
-.module-shell .brand-mark { background: var(--sage); }
 .module-shell .workspace-switcher { background: var(--sage); border-color: transparent; color: var(--surface); }
 .module-shell .workspace-switcher small, .module-shell .user-card small { color: var(--sage-light); }
 .module-shell .nav-label { color: var(--sage-light); margin-top: 30px; }

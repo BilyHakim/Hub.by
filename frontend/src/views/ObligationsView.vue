@@ -2,10 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   ArrowLeft, BadgeCheck, CalendarDays, CreditCard, HandCoins, Pencil,
-  Plus, ReceiptText, RotateCcw, Save, Trash2, WalletCards, X,
+  CalendarClock, Plus, ReceiptText, RotateCcw, Save, Trash2, WalletCards, X,
 } from '@lucide/vue'
 import MoneyInput from '../components/MoneyInput.vue'
 import { api } from '../services/api'
+import { defaultFirstDueDate, sortByDue, summarizeDue, summarizePeriod } from '../utils/obligationDue'
 
 const loading = ref(true)
 const saving = ref(false)
@@ -22,14 +23,18 @@ const editingID = ref(null)
 const deductBalance = ref(true)
 const fundingAccountID = ref('')
 const today = () => new Date().toISOString().slice(0, 10)
-const blank = () => ({ type: filter.value, name: '', platform: '', originalAmount: 0, installmentCount: 3, startDate: today(), notes: '' })
+const blank = () => ({ type: filter.value, name: '', platform: '', originalAmount: 0, installmentCount: 3, startDate: today(), firstDueDate: defaultFirstDueDate(today()), notes: '' })
 const form = reactive(blank())
 const payment = reactive({ amount: 0, paidAt: today(), notes: '', sources: [] })
 const currency = (value = 0) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value)
-const filtered = computed(() => items.value.filter((item) => item.type === filter.value))
+const filtered = computed(() => sortByDue(items.value.filter((item) => item.type === filter.value)))
 const debts = computed(() => items.value.filter((item) => item.type === 'debt'))
 const receivables = computed(() => items.value.filter((item) => item.type === 'receivable'))
 const total = (list, field) => list.reduce((sum, item) => sum + Number(item[field] || 0), 0)
+const due = computed(() => summarizeDue(debts.value))
+const periodBill = computed(() => summarizePeriod(debts.value))
+const monthLabel = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }).format(new Date())
+const dateLabel = (value) => new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${value}T00:00:00`))
 const totalDebt = computed(() => total(debts.value, 'remainingAmount'))
 const totalReceivable = computed(() => total(receivables.value, 'remainingAmount'))
 const completedCount = computed(() => items.value.filter((item) => item.remainingAmount === 0).length)
@@ -48,6 +53,11 @@ watch(showForm, async (open) => {
   await nextTick()
   if (open) nameInput.value?.focus()
   else formTrigger?.focus()
+})
+
+// The due date follows the start date until it is set by hand.
+watch(() => form.startDate, (start, previous) => {
+  if (!form.firstDueDate || form.firstDueDate === defaultFirstDueDate(previous)) form.firstDueDate = defaultFirstDueDate(start)
 })
 
 function setPaymentAmount(amount) {
@@ -87,6 +97,7 @@ function openEdit(item) {
     type: item.type, name: item.name, platform: item.platform,
     originalAmount: item.originalAmount, installmentCount: item.installmentCount,
     startDate: item.startDate, notes: item.notes,
+    firstDueDate: item.firstDueDate || defaultFirstDueDate(item.startDate),
   })
   showForm.value = true
 }
@@ -96,6 +107,7 @@ async function save() {
   saving.value = true
   try {
     const payload = { ...form, originalAmount: Number(form.originalAmount), installmentCount: Number(form.installmentCount) }
+    if (payload.type !== 'debt') delete payload.firstDueDate
     if (needsFundingAccount.value) payload.fundingAccountId = fundingAccountID.value
     if (editingID.value) await api.updateObligation(editingID.value, payload)
     else await api.createObligation(payload)
@@ -107,7 +119,7 @@ async function save() {
 }
 function openPayment(item) {
   paymentItem.value = item
-  payment.amount = Math.min(item.expectedInstallment, item.remainingAmount)
+  payment.amount = item.dueThisMonth || Math.min(item.expectedInstallment, item.remainingAmount)
   payment.paidAt = today()
   payment.notes = ''
   payment.sources = [{ accountId: paymentAccounts.value[0]?.id || '', amount: payment.amount }]
@@ -163,6 +175,27 @@ onBeforeUnmount(() => window.removeEventListener('hubby:workspace-changed', hand
     </div>
 
     <div class="obligation-summary" :class="{ shimmer: loading }">
+      <article class="panel due-this-month">
+        <span class="debt"><CalendarClock :size="20" /></span>
+        <div>
+          <small>Harus dibayar bulan ini ({{ monthLabel }})</small>
+          <strong>{{ due ? currency(due.amount) : 'Belum tersedia' }}</strong>
+          <em v-if="!due">Server perlu diperbarui untuk menghitung jatuh tempo.</em>
+          <em v-else-if="due.overdue" class="late">{{ due.count }} tagihan, termasuk {{ currency(due.overdue) }} lewat jatuh tempo</em>
+          <em v-else-if="due.count">{{ due.count }} tagihan belum dibayar</em>
+          <em v-else>Tidak ada tagihan tersisa bulan ini.</em>
+        </div>
+      </article>
+      <article class="panel period-bill">
+        <span class="debt"><CalendarDays :size="20" /></span>
+        <div>
+          <small>Cicilan periode ini<template v-if="periodBill?.start"> ({{ dateLabel(periodBill.start) }} sampai {{ dateLabel(periodBill.end) }})</template></small>
+          <strong>{{ periodBill ? currency(periodBill.amount) : 'Belum tersedia' }}</strong>
+          <em v-if="!periodBill">Server perlu diperbarui untuk menghitung periode.</em>
+          <em v-else-if="periodBill.amount">Sudah dibayar {{ currency(periodBill.paid) }}, sisa {{ currency(periodBill.amount - periodBill.paid) }}</em>
+          <em v-else>Tidak ada cicilan di periode ini.</em>
+        </div>
+      </article>
       <article class="panel"><span class="debt"><CreditCard :size="20" /></span><div><small>Sisa seluruh utang</small><strong>{{ currency(totalDebt) }}</strong><em>{{ debts.length }} kontrak</em></div></article>
       <article class="panel"><span class="receivable"><HandCoins :size="20" /></span><div><small>Piutang belum diterima</small><strong>{{ currency(totalReceivable) }}</strong><em>{{ receivables.length }} catatan</em></div></article>
       <article class="panel"><span class="done"><BadgeCheck :size="20" /></span><div><small>Sudah lunas</small><strong>{{ completedCount }}</strong><em>dari {{ items.length }} catatan</em></div></article>
@@ -189,6 +222,12 @@ onBeforeUnmount(() => window.removeEventListener('hubby:workspace-changed', hand
         </div>
         <div class="progress-track"><span :style="{ width: `${Math.min(item.progress, 100)}%` }" /></div>
         <div class="obligation-progress-label"><span>{{ item.progress.toFixed(1) }}%</span><span>{{ item.paymentCount }}/{{ item.installmentCount }} pembayaran</span></div>
+        <p v-if="item.type === 'debt' && item.remainingAmount > 0 && item.nextDueDate" class="obligation-due" :class="{ late: item.overdueAmount > 0 }">
+          <CalendarClock :size="15" />
+          <span v-if="item.overdueAmount > 0">Lewat jatuh tempo sejak {{ dateLabel(item.nextDueDate) }}. Bayar {{ currency(item.dueThisMonth) }} bulan ini.</span>
+          <span v-else-if="item.dueThisMonth > 0">Bayar {{ currency(item.dueThisMonth) }} paling lambat {{ dateLabel(item.nextDueDate) }}.</span>
+          <span v-else>Jatuh tempo berikutnya {{ dateLabel(item.nextDueDate) }}.</span>
+        </p>
         <div class="obligation-meta">
           <span><ReceiptText :size="14" />{{ currency(item.expectedInstallment) }} / cicilan</span>
           <span><CalendarDays :size="14" />Mulai {{ item.startDate }}</span>
@@ -241,6 +280,10 @@ onBeforeUnmount(() => window.removeEventListener('hubby:workspace-changed', hand
             <label>Jumlah cicilan<input v-model.number="form.installmentCount" type="number" min="1" max="360" required></label>
             <label>Tanggal mulai<input v-model="form.startDate" type="date" required></label>
           </div>
+          <label v-if="form.type === 'debt'">Jatuh tempo pertama
+            <input v-model="form.firstDueDate" type="date" :min="form.startDate" required>
+          </label>
+          <p v-if="form.type === 'debt'" class="payment-caption">Cicilan berikutnya jatuh tempo pada tanggal yang sama setiap bulan.</p>
           <div class="tenor-shortcuts"><span>Tenor cepat:</span><button v-for="tenor in [1,3,6,9,12]" :key="tenor" type="button" @click="form.installmentCount = tenor">{{ tenor }}×</button></div>
           <label>Catatan<input v-model.trim="form.notes" placeholder="Opsional"></label>
           <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
@@ -289,6 +332,46 @@ onBeforeUnmount(() => window.removeEventListener('hubby:workspace-changed', hand
 </template>
 
 <style scoped>
+.obligation-summary {
+  grid-template-columns: repeat(6, 1fr);
+}
+.obligation-summary article {
+  grid-column: span 2;
+}
+.obligation-summary .due-this-month,
+.obligation-summary .period-bill {
+  grid-column: span 3;
+}
+/* The two bill totals are what the page is checked for, so they outweigh the other figures. */
+.obligation-summary .due-this-month {
+  border-color: #d9b4ae;
+}
+.obligation-summary .due-this-month strong,
+.obligation-summary .period-bill strong {
+  font-size: 22px;
+}
+.obligation-summary .late,
+.obligation-due.late {
+  color: #8f463f;
+}
+.obligation-due {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 12px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.obligation-due svg {
+  flex: none;
+}
+@media (max-width: 760px) {
+  .obligation-summary article,
+  .obligation-summary .due-this-month,
+  .obligation-summary .period-bill {
+    grid-column: 1 / -1;
+  }
+}
 .obligation-modal {
   max-height: calc(100dvh - 40px);
   overflow-y: auto;
