@@ -1,4 +1,22 @@
 bilyhakim.site, www.bilyhakim.site {
 	encode zstd gzip
+	reverse_proxy bilyverse-portfolio:8080
+}
+
+hubby.bilyhakim.web.id {
+	encode zstd gzip
 	reverse_proxy frontend:80
+}
+
+# Domain lama: API tetap dilayani untuk aplikasi 1.1.0, halaman web dialihkan.
+hubby.bilyhakim.site {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy frontend:80
+	}
+
+	handle {
+		redir https://hubby.bilyhakim.web.id{uri}
+	}
 }

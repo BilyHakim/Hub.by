@@ -9,7 +9,7 @@ import (
 
 func TestCORSAllowsConfiguredOriginsWithCredentials(t *testing.T) {
 	allowed := []string{
-		"https://bilyhakim.site",
+		"https://hubby.bilyhakim.web.id",
 		"http://localhost:1420",
 	}
 	for _, origin := range allowed {
@@ -20,7 +20,7 @@ func TestCORSAllowsConfiguredOriginsWithCredentials(t *testing.T) {
 			request.Header.Set("Access-Control-Request-Headers", "content-type, x-hubby-client")
 			response := httptest.NewRecorder()
 
-			corsMiddleware("https://bilyhakim.site", []string{"http://localhost:1420"}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			corsMiddleware("https://hubby.bilyhakim.web.id", []string{"http://localhost:1420"}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 				t.Fatal("preflight request should not reach the next handler")
 			})).ServeHTTP(response, request)
 
@@ -48,7 +48,7 @@ func TestCORSRejectsUnlistedOrigin(t *testing.T) {
 	request.Header.Set("Origin", "https://attacker.example")
 	response := httptest.NewRecorder()
 
-	corsMiddleware("https://bilyhakim.site", []string{"http://localhost:1420"}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	corsMiddleware("https://hubby.bilyhakim.web.id", []string{"http://localhost:1420"}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("preflight request should not reach the next handler")
 	})).ServeHTTP(response, request)
 
@@ -67,7 +67,7 @@ func TestCORSBlocksCrossSiteSimplePOSTBeforeHandler(t *testing.T) {
 	request.Header.Set("Content-Type", "text/plain")
 	response := httptest.NewRecorder()
 
-	corsMiddleware("https://bilyhakim.site", []string{"http://localhost:1420"}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	corsMiddleware("https://hubby.bilyhakim.web.id", []string{"http://localhost:1420"}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		called = true
 	})).ServeHTTP(response, request)
 
@@ -103,7 +103,7 @@ func TestUnsafeRequestRequiresVerificationHeaderAndJSON(t *testing.T) {
 			}
 			response := httptest.NewRecorder()
 
-			corsMiddleware("https://bilyhakim.site", []string{"http://localhost:1420"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			corsMiddleware("https://hubby.bilyhakim.web.id", []string{"http://localhost:1420"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				called = true
 				w.WriteHeader(http.StatusNoContent)
 			})).ServeHTTP(response, request)

@@ -80,6 +80,7 @@ services:
       - frontend
     networks:
       - internal
+      - bilyverse_edge
 
 volumes:
   hubby_postgres:
@@ -93,3 +94,6 @@ volumes:
 networks:
   internal:
     driver: bridge
+  bilyverse_edge:
+    external: true
+    name: bilyverse_edge

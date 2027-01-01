@@ -466,7 +466,7 @@ func (api *API) fetchOpenLibrary(w http.ResponseWriter, r *http.Request, path st
 		writeError(w, http.StatusInternalServerError, "failed to create Open Library request")
 		return false
 	}
-	request.Header.Set("User-Agent", "HubbyBooks/1.0 (contact: https://bilyhakim.site)")
+	request.Header.Set("User-Agent", "HubbyBooks/1.0 (contact: https://hubby.bilyhakim.web.id)")
 	upstream, err := api.httpClient.Do(request)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "Open Library is currently unavailable")

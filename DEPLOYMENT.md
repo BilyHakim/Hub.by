@@ -24,7 +24,7 @@ credential aktif dan harus dipertahankan saat deploy berikutnya.
 Nilai produksi utama:
 
 ```dotenv
-FRONTEND_ORIGIN=https://bilyhakim.site
+FRONTEND_ORIGIN=https://hubby.bilyhakim.web.id
 CORS_ALLOWED_ORIGINS=http://localhost:1420
 TRUST_PROXY=true
 ```
@@ -61,7 +61,7 @@ dependency `postgres` pada Compose sebelum menjalankan migration.
 
 Caddy berada pada network `internal` yang sama dengan frontend dan meneruskan
 request ke `frontend:80`. Konfigurasi repository ada di `deploy/Caddyfile`, dengan
-domain `bilyhakim.site` dan `www.bilyhakim.site`. File `/opt/hubby/Caddyfile` lama
+domain `hubby.bilyhakim.web.id`. Caddy yang sama juga melayani portofolio (`bilyhakim.site`) lewat network eksternal `bilyverse_edge`. File `/opt/hubby/Caddyfile` lama
 tetap dapat disimpan sebagai backup; service aktif memakai file di `deploy/`.
 
 Sertifikat dan konfigurasi memakai volume eksternal yang sudah ada di VPS:
@@ -77,7 +77,7 @@ docker volume inspect hubby_caddy_data hubby_caddy_config --format '{{.Name}}'
 Untuk instalasi baru saja, buat kedua volume dengan `docker volume create` sebelum
 menjalankan Caddy. Untuk VPS yang sudah aktif, gunakan volume sertifikat lama.
 
-Arahkan DNS kedua domain ke VPS dan pastikan port 80/TCP, 443/TCP, dan 443/UDP
+Arahkan DNS domain ke VPS dan pastikan port 80/TCP, 443/TCP, dan 443/UDP
 tersedia untuk Caddy. Frontend hanya diterbitkan ke `127.0.0.1`, dan
 `TRUST_PROXY=true` dipakai karena request publik melewati Caddy.
 
@@ -88,7 +88,7 @@ Jika sebelumnya Caddy dipulihkan lewat `compose.prod.yml.backup` dan
 cd /opt/hubby
 docker compose --env-file .env.production -f compose.prod.yml config --quiet
 docker compose --env-file .env.production -f compose.prod.yml up -d --no-deps caddy
-curl -I https://bilyhakim.site
+curl -I https://hubby.bilyhakim.web.id
 ```
 
 Compose akan memakai service Caddy dalam project yang sama, dengan volume lama
@@ -126,7 +126,7 @@ deploy rutin karena service lokal lain yang belum tercantum dapat ikut terhapus.
 
 ## Verifikasi
 
-Halaman utama `https://bilyhakim.site/` kini menampilkan landing page publik Hub.by.
+Halaman utama `https://hubby.bilyhakim.web.id/` kini menampilkan landing page publik Hub.by.
 Login berada di `/login`, dan portal pemilihan modul berada di `/hub`.
 Landing page tetap tampil sebelum login dan ketika API belum tersedia.
 Landing page hanya memerlukan build frontend. Hubby Reader memerlukan build backend dan frontend serta migration `027_reader.sql` sebelum API baru digunakan. File PDF/EPUB tersimpan di database dan ikut backup PostgreSQL. Batas upload aplikasi 50 MB; Nginx frontend mengizinkan request hingga 51 MB untuk menampung multipart. Jika ada proxy tambahan dengan batas upload sendiri, sesuaikan batasnya juga.
@@ -138,14 +138,14 @@ portal `/hub` terbuka. Periksa juga tautan modul pada layar ponsel.
 ```bash
 docker compose --env-file .env.production -f compose.prod.yml ps
 docker compose --env-file .env.production -f compose.prod.yml logs --tail=100 caddy backend frontend
-curl -fsS https://bilyhakim.site/health
+curl -fsS https://hubby.bilyhakim.web.id/health
 ```
 
 Health check publik harus mengembalikan JSON dengan `"status":"ok"`, bukan HTML.
 Periksa CORS desktop:
 
 ```bash
-curl -i -X OPTIONS 'https://bilyhakim.site/api/v1/auth/login' \
+curl -i -X OPTIONS 'https://hubby.bilyhakim.web.id/api/v1/auth/login' \
   -H 'Origin: http://localhost:1420' \
   -H 'Access-Control-Request-Method: POST' \
   -H 'Access-Control-Request-Headers: content-type,x-hubby-client'

@@ -2,7 +2,7 @@
 
 Proyek Android untuk HP dan tablet, memakai komponen Vue, router, dan styling dari `../frontend`. Folder ini memuat konfigurasi/build khusus mobile dan proyek native di `android/`. Tidak ada salinan komponen UI atau backend lokal.
 
-API selalu `https://hubby.bilyhakim.site/api/v1`, ditetapkan dalam `scripts/config.mjs`. Akun, workspace, dan data memakai backend serta database produksi yang sama dengan web. Semua perubahan setelah login adalah perubahan data produksi. Aplikasi hanya menyimpan aset UI lokal dan sesi login perangkat; credential database tidak dimasukkan ke APK. Membaca data memerlukan koneksi internet; belum ada fitur offline/sinkronisasi lokal.
+API selalu `https://hubby.bilyhakim.web.id/api/v1`, ditetapkan dalam `scripts/config.mjs`. Akun, workspace, dan data memakai backend serta database produksi yang sama dengan web. Semua perubahan setelah login adalah perubahan data produksi. Aplikasi hanya menyimpan aset UI lokal dan sesi login perangkat; credential database tidak dimasukkan ke APK. Membaca data memerlukan koneksi internet; belum ada fitur offline/sinkronisasi lokal.
 
 ## Menyiapkan proyek
 
