@@ -7,6 +7,7 @@ import {
 import MonthPicker from '../components/MonthPicker.vue'
 import MoneyInput from '../components/MoneyInput.vue'
 import { api } from '../services/api'
+import { loadCategoryMode, saveCategoryMode } from '../utils/budgetView'
 import { exportExcel, exportPdf, rupiah } from '../utils/exportReport'
 
 const month = ref(new Date().toISOString().slice(0, 7))
@@ -27,7 +28,7 @@ const data = ref({
   planned: 0, actual: 0, remaining: 0, items: [],
 })
 const plans = ref({})
-const categoryMode = ref('all')
+const categoryMode = ref(loadCategoryMode())
 const chosenCategoryIds = ref([])
 const nextCategoryId = ref('')
 
@@ -67,6 +68,14 @@ function updatePlan(categoryId, value) {
   plans.value = { ...plans.value, [categoryId]: Number(value || 0) }
   dirty.value = true
   saved.value = false
+  // Rencana yang diisi lewat "Semua kategori" harus ikut tampil di "Pilih kategori".
+  if (Number(value) > 0 && !chosenCategoryIds.value.includes(categoryId)) {
+    chosenCategoryIds.value = [...chosenCategoryIds.value, categoryId]
+  }
+}
+function setCategoryMode(mode) {
+  categoryMode.value = mode
+  saveCategoryMode(mode)
 }
 function chooseCategory() {
   if (!nextCategoryId.value) return
@@ -93,6 +102,7 @@ async function load(targetMonth = month.value) {
   error.value = ''
   saved.value = false
   transactionError.value = ''
+  categoryMode.value = loadCategoryMode()
   try {
     const result = await api.budget(targetMonth)
     data.value = result
@@ -153,10 +163,10 @@ async function save() {
   }
 }
 async function exportBudget(format) {
-  if (!data.value.items.length) return
+  if (!visibleItems.value.length) return
   exporting.value = format
   exportError.value = ''
-  const rows = data.value.items.map((item) => {
+  const rows = visibleItems.value.map((item) => {
     const planned = Number(plans.value[item.categoryId] || 0)
     const actual = Number(item.actual || 0)
     return {
@@ -179,6 +189,8 @@ async function exportBudget(format) {
     `Realisasi ${rupiah(totalActual.value)}`,
     `Sisa ${rupiah(totalRemaining.value)}`,
   ]
+  const hiddenActual = totalActual.value - visibleItems.value.reduce((sum, item) => sum + Number(item.actual || 0), 0)
+  if (hiddenActual > 0) summary.push(`Termasuk ${rupiah(hiddenActual)} di luar kategori pilihan`)
 
   try {
     if (format === 'pdf') {
@@ -247,10 +259,10 @@ onBeforeUnmount(() => {
         </div>
         <div class="export-actions" aria-label="Pilihan export rencana keuangan">
           <span>Export</span>
-          <button type="button" :disabled="loading || !data.items.length || !!exporting" @click="exportBudget('pdf')">
+          <button type="button" :disabled="loading || !visibleItems.length || !!exporting" @click="exportBudget('pdf')">
             <FileText :size="16" />{{ exporting === 'pdf' ? 'Membuat...' : 'PDF' }}
           </button>
-          <button type="button" :disabled="loading || !data.items.length || !!exporting" @click="exportBudget('excel')">
+          <button type="button" :disabled="loading || !visibleItems.length || !!exporting" @click="exportBudget('excel')">
             <FileSpreadsheet :size="16" />{{ exporting === 'excel' ? 'Membuat...' : 'Excel' }}
           </button>
         </div>
@@ -291,8 +303,8 @@ onBeforeUnmount(() => {
 
       <div class="budget-category-controls">
         <div class="budget-mode-options" role="group" aria-label="Cara mengisi rencana">
-          <button type="button" :class="{ active: categoryMode === 'all' }" :aria-pressed="categoryMode === 'all'" @click="categoryMode = 'all'">Semua kategori</button>
-          <button type="button" :class="{ active: categoryMode === 'chosen' }" :aria-pressed="categoryMode === 'chosen'" @click="categoryMode = 'chosen'">Pilih kategori</button>
+          <button type="button" :class="{ active: categoryMode === 'all' }" :aria-pressed="categoryMode === 'all'" @click="setCategoryMode('all')">Semua kategori</button>
+          <button type="button" :class="{ active: categoryMode === 'chosen' }" :aria-pressed="categoryMode === 'chosen'" @click="setCategoryMode('chosen')">Pilih kategori</button>
         </div>
         <div v-if="categoryMode === 'chosen' && !loading && availableItems.length" class="budget-add-category">
           <select v-model="nextCategoryId" aria-label="Kategori yang ingin direncanakan">

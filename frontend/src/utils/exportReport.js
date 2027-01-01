@@ -21,10 +21,11 @@ export async function exportPdf({ fileName, title, subtitle, columns, rows, summ
   document.setFontSize(9)
   document.setTextColor(100)
   document.text(subtitle, 14, 24)
-  if (summary.length) document.text(summary.join('   |   '), 14, 30)
+  const summaryLines = document.splitTextToSize(summary.join('   |   '), document.internal.pageSize.getWidth() - 28)
+  if (summary.length) document.text(summaryLines, 14, 30)
 
   autoTable(document, {
-    startY: summary.length ? 36 : 30,
+    startY: summary.length ? 32 + summaryLines.length * 4 : 30,
     head: [columns],
     body: rows,
     theme: 'grid',
@@ -36,7 +37,7 @@ export async function exportPdf({ fileName, title, subtitle, columns, rows, summ
   document.save(`${fileName}.pdf`)
 }
 
-export async function exportExcel({ fileName, sheetName, columns, rows, summary = [] }) {
+export async function exportExcel({ fileName, sheetName, title, columns, rows, summary = [] }) {
   const { default: writeExcelFile } = await import('write-excel-file/browser')
   const columnCount = columns.length
   const fullRow = (value, style = {}) => [
