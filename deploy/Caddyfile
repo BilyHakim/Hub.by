@@ -1,6 +1,10 @@
-bilyhakim.site, www.bilyhakim.site {
+bilyhakim.web.id {
 	encode zstd gzip
 	reverse_proxy bilyverse-portfolio:8080
+}
+
+www.bilyhakim.web.id {
+	redir https://bilyhakim.web.id{uri}
 }
 
 hubby.bilyhakim.web.id {

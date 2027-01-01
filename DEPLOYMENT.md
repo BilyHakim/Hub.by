@@ -61,7 +61,7 @@ dependency `postgres` pada Compose sebelum menjalankan migration.
 
 Caddy berada pada network `internal` yang sama dengan frontend dan meneruskan
 request ke `frontend:80`. Konfigurasi repository ada di `deploy/Caddyfile`, dengan
-domain `hubby.bilyhakim.web.id`. Caddy yang sama juga melayani portofolio (`bilyhakim.site`) lewat network eksternal `bilyverse_edge`. File `/opt/hubby/Caddyfile` lama
+domain `hubby.bilyhakim.web.id`. Caddy yang sama juga melayani portofolio (`bilyhakim.web.id`) lewat network eksternal `bilyverse_edge`. File `/opt/hubby/Caddyfile` lama
 tetap dapat disimpan sebagai backup; service aktif memakai file di `deploy/`.
 
 Sertifikat dan konfigurasi memakai volume eksternal yang sudah ada di VPS:
